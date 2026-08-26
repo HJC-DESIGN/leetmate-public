@@ -1,0 +1,187 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum PointTransactionType {
+  SOLVE_PROBLEM
+  DELETE_PROBLEM
+  REDEEM_REWARD
+  REFUND_REWARD
+  ADMIN_ADJUSTMENT
+  STREAK_BONUS
+  EVENT_REWARD
+}
+
+enum PointReferenceType {
+  PROBLEM_RECORD
+  REWARD_REDEMPTION
+  MANUAL_ADJUSTMENT
+  STREAK
+  EVENT
+}
+
+enum RedemptionStatus {
+  PENDING
+  FULFILLED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique @db.VarChar(255)
+  username     String   @db.VarChar(40)
+  passwordHash String   @db.VarChar(255)
+  avatar       String?  @db.VarChar(2048)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  createdGroups        Group[]            @relation("GroupCreator")
+  membership           GroupMember?
+  problemRecords       ProblemRecord[]
+  dailyGoals           DailyGoal[]
+  pointTransactions    PointTransaction[]
+  createdRewards       Reward[]           @relation("RewardCreator")
+  redemptions          RewardRedemption[] @relation("RewardRedeemer")
+  fulfilledRedemptions RewardRedemption[] @relation("RewardFulfiller")
+}
+
+model Group {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @db.VarChar(80)
+  inviteCode  String   @unique @db.VarChar(8)
+  timezone    String   @default("Asia/Shanghai") @db.VarChar(64)
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy         User               @relation("GroupCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members           GroupMember[]
+  problemRecords    ProblemRecord[]
+  pointTransactions PointTransaction[]
+  rewards           Reward[]
+  redemptions       RewardRedemption[]
+
+  @@index([createdById])
+}
+
+model GroupMember {
+  id       String   @id @default(uuid()) @db.Uuid
+  groupId  String   @db.Uuid
+  userId   String   @unique @db.Uuid
+  joinedAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([groupId, joinedAt])
+}
+
+model ProblemRecord {
+  id            String     @id @default(uuid()) @db.Uuid
+  userId        String     @db.Uuid
+  groupId       String     @db.Uuid
+  problemNumber Int
+  problemTitle  String     @db.VarChar(180)
+  problemSlug   String?    @db.VarChar(180)
+  problemUrl    String?    @db.VarChar(2048)
+  difficulty    Difficulty
+  solvedDate    DateTime   @db.Date
+  note          String?    @db.VarChar(1000)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemNumber, solvedDate])
+  @@index([userId, solvedDate])
+  @@index([groupId, solvedDate])
+  @@index([groupId, userId, solvedDate])
+}
+
+model DailyGoal {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  targetCount   Int      @default(2)
+  effectiveFrom DateTime @db.Date
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, effectiveFrom])
+  @@index([userId, effectiveFrom(sort: Desc)])
+}
+
+model PointTransaction {
+  id            String               @id @default(uuid()) @db.Uuid
+  userId        String               @db.Uuid
+  groupId       String               @db.Uuid
+  type          PointTransactionType
+  amount        Int
+  referenceType PointReferenceType
+  referenceId   String               @db.Uuid
+  description   String               @db.VarChar(300)
+  createdAt     DateTime             @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  group Group @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  @@unique([type, referenceType, referenceId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([groupId, createdAt(sort: Desc)])
+}
+
+model Reward {
+  id          String   @id @default(uuid()) @db.Uuid
+  groupId     String   @db.Uuid
+  name        String   @db.VarChar(80)
+  description String?  @db.VarChar(500)
+  cost        Int
+  createdById String   @db.Uuid
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  group       Group              @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdBy   User               @relation("RewardCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  redemptions RewardRedemption[]
+
+  @@index([groupId, isActive])
+  @@index([createdById])
+}
+
+model RewardRedemption {
+  id            String           @id @default(uuid()) @db.Uuid
+  rewardId      String           @db.Uuid
+  groupId       String           @db.Uuid
+  redeemedById  String           @db.Uuid
+  fulfilledById String?          @db.Uuid
+  cost          Int
+  status        RedemptionStatus @default(PENDING)
+  redeemedAt    DateTime         @default(now())
+  fulfilledAt   DateTime?
+  cancelledAt   DateTime?
+
+  reward      Reward @relation(fields: [rewardId], references: [id], onDelete: Restrict)
+  group       Group  @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  redeemedBy  User   @relation("RewardRedeemer", fields: [redeemedById], references: [id], onDelete: Restrict)
+  fulfilledBy User?  @relation("RewardFulfiller", fields: [fulfilledById], references: [id], onDelete: Restrict)
+
+  @@index([groupId, redeemedAt(sort: Desc)])
+  @@index([redeemedById, redeemedAt(sort: Desc)])
+  @@index([rewardId])
+}

@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: leetmate
+      POSTGRES_USER: leetmate
+      POSTGRES_PASSWORD: leetmate
+    ports:
+      - "5432:5432"
+    volumes:
+      - leetmate_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leetmate -d leetmate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  leetmate_postgres_data:
